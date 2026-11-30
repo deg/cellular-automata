@@ -21,11 +21,17 @@
     function reloadedAlready() {
       try { return sessionStorage.getItem(key) !== null; } catch (e) { return true; }
     }
+    // Only this site's files: the analytics script (site/analytics.html) comes from
+    // Cloudflare, and an ad blocker that stops it must not set off a reload.
+    function ours(url) {
+      try { return new URL(url, location.href).origin === location.origin; } catch (e) { return false; }
+    }
     addEventListener("error", function (event) {
       if (started) return;
       var element = event.target;
       var url = element && (element.src || element.href);
-      if (url && /\.(m?js|wasm)(\?|$)/.test(url) && !reloadedAlready() && remember(true)) {
+      if (url && /\.(m?js|wasm)(\?|$)/.test(url) && ours(url) && !reloadedAlready() &&
+          remember(true)) {
         location.reload();
       }
     }, true); // load errors don't bubble: listen as they go down
