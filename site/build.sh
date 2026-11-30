@@ -79,6 +79,16 @@ final="$root/dist"
 dist="$(mktemp -d "$root/dist.building.XXXXXX")"
 trap 'command rm -rf "$dist"' EXIT
 
+# For search engines: each page names its one true address (a canonical link, so
+# ".../life/index.html" and ".../life/" count as one page) and says what it is. $1 is the
+# page's path below the site's root, $2 its description (no quotes or & in it).
+site_url="https://automata.degel.com"
+page_meta() {
+  printf '  <link rel="canonical" href="%s/%s">\n' "$site_url" "$1"
+  [[ -n "$2" ]] && printf '  <meta name="description" content="%s">\n' "$2"
+  return 0
+}
+
 entries=""
 current=""
 for i in "${!demos[@]}"; do
@@ -90,12 +100,22 @@ for i in "${!demos[@]}"; do
   fi
   echo "== building $dir"
   (cd "$dir" && trunk build --release --public-url ./ --dist "$dist/$dir")
+  title="$(sed -n 's:.*<title>\(.*\)</title>.*:\1:p' "$dir/index.html" | head -1)"
+  blurb="$(sed -n 's/^description *= *"\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)"
+  if [[ "$blurb" == *[\"\&\<\>]* ]]; then
+    echo "$dir/Cargo.toml: the description has a character that needs escaping in HTML" >&2
+    exit 1
+  fi
   # The script that reloads a page cached from before a deploy (see the file), straight
   # after <meta charset>, so it is listening before trunk's script asks for the demo's code.
   # Not before the charset: a browser looks for that only in a page's first 1,024 bytes,
-  # which the script would fill. The favicon's links (site/icons.html) go after <title>.
+  # which the script would fill. After <title>: the favicon's links (site/icons.html), the
+  # analytics script (site/analytics.html), and for search engines the page's address and
+  # its card's text as its description.
   page="$dist/$dir/index.html"
+  page_meta "$dir/" "$blurb" > "$dist/meta.html"
   sed -e "/<meta charset/r $root/site/stale-page.html" -e "/<\/title>/r $root/site/icons.html" \
+    -e "/<\/title>/r $root/site/analytics.html" -e "/<\/title>/r $dist/meta.html" \
     "$page" > "$page.new"
   mv "$page.new" "$page"
   if ! grep -q 'stale-page-reloaded' "$page"; then
@@ -114,8 +134,6 @@ for i in "${!demos[@]}"; do
     echo "$page: could not set the .wasm's size for the loading count" >&2
     exit 1
   fi
-  title="$(sed -n 's:.*<title>\(.*\)</title>.*:\1:p' "$dir/index.html" | head -1)"
-  blurb="$(sed -n 's/^description *= *"\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)"
   entries+="      <li><a class=\"card\" href=\"$dir/\"><canvas class=\"thumb\" data-demo=\"$dir\" aria-hidden=\"true\"></canvas><span class=\"card-title\">${title:-$dir}</span><span class=\"card-text\">$blurb</span></a></li>"$'\n'
 done
 entries+="    </ul></section>"$'\n'
@@ -132,6 +150,32 @@ cp "$root/site/style.css" "$root/site/thumbs.js" "$dist/"
 cp "$root/site/favicon.ico" "$root/site/favicon.svg" "$root/site/apple-touch-icon.png" "$dist/"
 cargo run --release --quiet -p mdpage -- \
   "$root/HOW-IT-WORKS.md" "$root/site/page.html" "$dist/how-it-works.html"
+
+# The analytics script and the search-engine lines go into these two pages as into the
+# demos' (the index's description is already in site/index.html).
+page_meta "" "" > "$dist/meta.html"
+sed -e "/<\/title>/r $root/site/analytics.html" -e "/<\/title>/r $dist/meta.html" \
+  "$dist/index.html" > "$dist/index.html.new"
+mv "$dist/index.html.new" "$dist/index.html"
+page_meta "how-it-works.html" "How the demos are built: one shared Rust library, \
+compiled to WebAssembly for the browser, and how the simulations are tested and made fast." \
+  > "$dist/meta.html"
+sed -e "/<\/title>/r $root/site/analytics.html" -e "/<\/title>/r $dist/meta.html" \
+  "$dist/how-it-works.html" > "$dist/how-it-works.html.new"
+mv "$dist/how-it-works.html.new" "$dist/how-it-works.html"
+command rm -f "$dist/meta.html"
+
+# For search engines: a sitemap of every page, from the same list of demos the index is
+# built from, and a robots.txt that points to it.
+{
+  echo '<?xml version="1.0" encoding="UTF-8"?>'
+  echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+  for path in "" "how-it-works.html" "${demos[@]/%//}"; do
+    echo "  <url><loc>$site_url/$path</loc></url>"
+  done
+  echo '</urlset>'
+} > "$dist/sitemap.xml"
+printf 'User-agent: *\nAllow: /\n\nSitemap: %s/sitemap.xml\n' "$site_url" > "$dist/robots.txt"
 
 # GitHub Pages lets browsers keep any file for 10 minutes. After a deploy, a browser could
 # pair the new index.html with its cached old thumbs.js (it did, on 2026-11-16: the new
@@ -155,6 +199,14 @@ fi
 missing="$(grep -L 'rel="apple-touch-icon"' "$dist"/*.html "$dist"/*/index.html || true)"
 if [[ -n "$missing" ]]; then
   echo "pages without the favicon links:" >&2
+  echo "$missing" >&2
+  exit 1
+fi
+# ... the analytics script, and its canonical link.
+missing="$(grep -L -e 'data-cf-beacon' "$dist"/*.html "$dist"/*/index.html || true)"
+missing+=$'\n'"$(grep -L -e 'rel="canonical"' "$dist"/*.html "$dist"/*/index.html || true)"
+if [[ -n "${missing//$'\n'/}" ]]; then
+  echo "pages without the analytics script or a canonical link:" >&2
   echo "$missing" >&2
   exit 1
 fi

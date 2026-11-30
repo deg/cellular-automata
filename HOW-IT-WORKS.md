@@ -221,6 +221,12 @@ side panel and the one on GitHub are the same file, and can't drift apart.
   paired with an old cached copy. And every demo page starts with a small script
   (`site/stale-page.html`) that reloads the page once if its code files are missing: what
   happens to a page cached from before a deploy, which deleted them.
+- Every page counts its visits with Cloudflare Web Analytics, a free service that sets no
+  cookie, so there is no consent banner. Its one script tag (`site/analytics.html`) goes
+  into every page's head. For search engines, the build also writes `sitemap.xml`, listing
+  every page from the same list of demos as the index, and a `robots.txt` pointing to it,
+  and it gives each page a canonical address and a description (a demo's is its card's
+  text).
 - `make serve` builds the site and serves it locally at <http://localhost:8080/>.
 - On every push to `main`, a GitHub Actions workflow (`.github/workflows/pages.yml`)
   runs the same `site/build.sh` and publishes `dist/` to GitHub Pages, served at

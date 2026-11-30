@@ -156,6 +156,14 @@ make siblings               # before/after a Rust update: build+test David's oth
   demo pages, written into `site/index.html` and `site/page.html`); `site/favicon.ico`,
   `favicon.svg` and `apple-touch-icon.png` are copies of the degel.com repo's, served at the
   site's root. The build fails if a page lacks the links.
+  Visits are counted by Cloudflare Web Analytics (free, no cookie, so no consent banner): its
+  script tag is `site/analytics.html`, inserted after `<title>` in every page, with this
+  site's own token (separate from degel.com's). Each page also gets a canonical link and a
+  meta description (a demo's is its Cargo `description`), and the build writes `sitemap.xml`
+  (from the demo list) and `robots.txt`. The build fails if a page lacks the script or the
+  canonical link. Visits from localhost count too (filter by hostname in the dashboard), and
+  so do headless runs against the live site, such as the degel.com repo's
+  `make_toy_shots.py`.
   Every demo's `index.html` names `site/loading.mjs` as trunk's `data-initializer`, which
   turns "Loading…" into a percentage; trunk records the `.wasm`'s size before wasm-opt, so
   `build.sh` writes in the size of the file actually served.
